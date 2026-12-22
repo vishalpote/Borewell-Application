@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Web build outputs
+frontend/dist/
+
+# Backend runtime uploads
+server/uploads/
+
+# Mobile build outputs & APK artifacts
+*.apk
+*.aab
+*.ipa
+*.jsbundle
+mobile-app/artifacts/
+mobile-app/.bundle/
+mobile-app/coverage/
+mobile-app/android/build/
+mobile-app/android/app/build/
+mobile-app/android/.gradle/
+mobile-app/android/.kotlin/
+mobile-app/android/local.properties
+mobile-app/ios/Pods/
+
+# Logs & OS files
+npm-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
