@@ -26,7 +26,7 @@ export async function downloadDocumentPdf(apiPath, filename) {
   const separator = apiPath.includes('?') ? '&' : '?';
   const url = `${baseUrl}${apiPath}${separator}download=1`;
 
-  const response = await config({ path: targetPath }).fetch('GET', url, headers);
+  const response = await config({ path: targetPath, timeout: 65000 }).fetch('GET', url, headers);
   const status = response.info()?.status;
 
   if (status && (status < 200 || status >= 300)) {

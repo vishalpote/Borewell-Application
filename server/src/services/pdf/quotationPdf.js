@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const PDFDocument = require("pdfkit");
+const { readLogo } = require("../storage/logoStorage");
 
 const COLORS = {
   brand: "#1b5642",
@@ -123,7 +124,7 @@ function getLineDisplayTotal(item, isGst) {
   return (base + tax).toFixed(2);
 }
 
-function renderDocument(doc, quotation, currentShop, shopId, documentType = "quotation") {
+function renderDocument(doc, quotation, currentShop, shopId, documentType = "quotation", logoBuffer = null) {
   const isInvoice = documentType === "invoice";
   const documentNumber = isInvoice ? quotation.invoiceNumber : quotation.quotationNumber;
   const documentDate = isInvoice ? quotation.invoiceDate : quotation.quotationDate;
@@ -199,7 +200,7 @@ function renderDocument(doc, quotation, currentShop, shopId, documentType = "quo
       return headerTop + headerHeight;
     }
 
-    const logo = resolveLogo(shop.logoUrl, shopId);
+    const logo = logoBuffer || resolveLogo(shop.logoUrl, shopId);
     const logoBoxSize = 54;
     const titleX = margin + 14 + logoBoxSize + 13;
     const infoWidth = badgeX - titleX - 12;
@@ -678,7 +679,18 @@ function renderDocument(doc, quotation, currentShop, shopId, documentType = "quo
     .text("Authorized Signatory", termsDividerX + 11, currentY + termsBlockHeight - 16, { width: sigWidth, align: "right" });
 }
 
-function createDocumentPdf(quotation, currentShop, shopId, documentType = "quotation") {
+async function createDocumentPdf(quotation, currentShop, shopId, documentType = "quotation") {
+  const shop = snapshotFor(quotation, currentShop);
+  let logoBuffer = null;
+  if (shop.logoUrl && shopId) {
+    try {
+      const loaded = await readLogo({ logoUrl: shop.logoUrl, shopId });
+      logoBuffer = loaded?.buffer || null;
+    } catch {
+      logoBuffer = null;
+    }
+  }
+
   return new Promise((resolve, reject) => {
     const isInvoice = documentType === "invoice";
     const documentNumber = isInvoice ? quotation.invoiceNumber : quotation.quotationNumber;
@@ -687,7 +699,7 @@ function createDocumentPdf(quotation, currentShop, shopId, documentType = "quota
       margins: { top: 28, right: 28, bottom: 28, left: 28 },
       info: {
         Title: `${isInvoice ? "Invoice" : "Quotation"} ${documentNumber}`,
-        Author: snapshotFor(quotation, currentShop).shopName,
+        Author: shop.shopName,
         Subject: `${isInvoice ? "Invoice" : "Quotation"} for ${quotation.customerName}`,
       },
       bufferPages: false,
@@ -697,7 +709,7 @@ function createDocumentPdf(quotation, currentShop, shopId, documentType = "quota
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
     try {
-      renderDocument(doc, quotation, currentShop, shopId, documentType);
+      renderDocument(doc, quotation, currentShop, shopId, documentType, logoBuffer);
       doc.end();
     } catch (error) {
       reject(error);

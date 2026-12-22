@@ -50,7 +50,7 @@ export function ServerUrlModal({ visible, onClose, onSaved }) {
     setTesting(true);
     setStatus(null);
     try {
-      const { data } = await axios.get(`${normalized}/health`, { timeout: 6000 });
+      const { data } = await axios.get(`${normalized}/health`, { timeout: 60000 });
       if (data?.status === 'ok') {
         setStatus({ type: 'success', message: `Connected cleanly to ${normalized}` });
         return true;

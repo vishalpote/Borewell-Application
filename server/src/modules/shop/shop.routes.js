@@ -1,27 +1,15 @@
 const express = require("express");
-const fs = require("node:fs");
-const fsp = require("node:fs/promises");
-const { randomUUID } = require("node:crypto");
-const path = require("node:path");
 const { z } = require("zod");
 const multer = require("multer");
 const { Shop } = require("../../database/models");
 const authenticate = require("../../middleware/authenticate");
+const { readLogo, saveLogo } = require("../../services/storage/logoStorage");
 
 const router = express.Router();
 router.use(authenticate);
-const uploadRoot = path.resolve(__dirname, "../../../uploads/shops");
+
 const logoUpload = multer({
-  storage: multer.diskStorage({
-    destination(req, file, callback) {
-      const directory = path.join(uploadRoot, req.user.shopId);
-      fs.mkdir(directory, { recursive: true }, (error) => callback(error, directory));
-    },
-    filename(req, file, callback) {
-      const extension = file.mimetype === "image/png" ? "png" : "jpg";
-      callback(null, `logo-${randomUUID()}.${extension}`);
-    },
-  }),
+  storage: multer.memoryStorage(),
   limits: { fileSize: 2 * 1024 * 1024, files: 1 },
   fileFilter(req, file, callback) {
     if (!["image/png", "image/jpeg"].includes(file.mimetype)) {
@@ -32,6 +20,7 @@ const logoUpload = multer({
 });
 
 function isValidImageSignature(buffer, mimetype) {
+  if (!Buffer.isBuffer(buffer)) return false;
   if (mimetype === "image/png") {
     return buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   }
@@ -40,11 +29,6 @@ function isValidImageSignature(buffer, mimetype) {
     && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
 }
 
-function removeUploadedFile(filePath) {
-  return fsp.unlink(filePath).catch((error) => {
-    if (error.code !== "ENOENT") throw error;
-  });
-}
 const profileSchema = z.object({
   shopName: z.string().trim().min(2).max(160),
   ownerName: z.string().trim().min(2).max(120),
@@ -70,46 +54,49 @@ router.get("/", async (req, res, next) => {
     return res.json({ shop });
   } catch (error) { return next(error); }
 });
+
 router.get("/logo", async (req, res, next) => {
   try {
     const shop = await Shop.findOne({ where: { id: req.user.shopId, userCode: req.user.userCode }, attributes: ["id", "logoUrl"] });
     if (!shop) return res.status(404).json({ message: "Shop profile not found." });
-    const match = new RegExp(`^/uploads/shops/${req.user.shopId}/logo(?:-[0-9a-f-]{36})?\\.(?:png|jpe?g)$`, "i").exec(shop.logoUrl || "");
-    if (!match) return res.status(404).json({ message: "No shop logo has been uploaded." });
-    const logoPath = path.join(uploadRoot, req.user.shopId, path.basename(shop.logoUrl));
-    return res.sendFile(logoPath, { headers: { "Cache-Control": "private, no-store" } }, (error) => {
-      if (error && !res.headersSent) next(error);
+    const file = await readLogo({ logoUrl: shop.logoUrl, shopId: req.user.shopId });
+    if (!file) return res.status(404).json({ message: "No shop logo has been uploaded." });
+    res.set({
+      "Content-Type": file.contentType,
+      "Content-Length": file.buffer.length,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
     });
+    return res.send(file.buffer);
   } catch (error) { return next(error); }
 });
+
 router.post("/logo", (req, res, next) => {
   logoUpload.single("logo")(req, res, async (uploadError) => {
     if (uploadError) return res.status(400).json({ message: uploadError.message });
     if (!req.file) return res.status(400).json({ message: "Choose a PNG or JPEG logo to upload." });
     try {
-      const handle = await fsp.open(req.file.path, "r");
-      const signature = Buffer.alloc(8);
-      await handle.read(signature, 0, signature.length, 0);
-      await handle.close();
-      if (!isValidImageSignature(signature, req.file.mimetype)) {
-        await removeUploadedFile(req.file.path);
+      if (!isValidImageSignature(req.file.buffer, req.file.mimetype)) {
         return res.status(400).json({ message: "The uploaded file is not a valid PNG or JPEG image." });
       }
       const shop = await Shop.findOne({ where: { id: req.user.shopId, userCode: req.user.userCode } });
       if (!shop) {
-        await removeUploadedFile(req.file.path);
         return res.status(404).json({ message: "Shop profile not found." });
       }
-      const extension = req.file.mimetype === "image/png" ? "png" : "jpg";
-      const logoUrl = `/uploads/shops/${req.user.shopId}/${path.basename(req.file.path)}`;
+      const { logoUrl } = await saveLogo({
+        shopId: req.user.shopId,
+        mimetype: req.file.mimetype,
+        buffer: req.file.buffer,
+        previousLogoUrl: shop.logoUrl,
+      });
       await shop.update({ logoUrl });
       return res.status(201).json({ logoUrl });
     } catch (error) {
-      await removeUploadedFile(req.file.path);
       return next(error);
     }
   });
 });
+
 router.patch("/", async (req, res, next) => {
   const parsed = profileSchema.partial().safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: parsed.error.issues[0].message });
