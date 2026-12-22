@@ -2,9 +2,34 @@ const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+} = require("@aws-sdk/client-s3");
 const env = require("../../config/env");
 
 const LOCAL_UPLOAD_ROOT = path.resolve(__dirname, "../../../uploads/shops");
+
+let cachedS3Client = null;
+function getS3Client() {
+  if (!env.storage.s3Endpoint || !env.storage.s3AccessKeyId || !env.storage.s3SecretAccessKey) {
+    throw new Error("S3 storage requires AWS_ENDPOINT_URL_S3, AWS_ACCESS_KEY_ID, and AWS_SECRET_ACCESS_KEY.");
+  }
+  if (!cachedS3Client) {
+    cachedS3Client = new S3Client({
+      region: env.storage.s3Region || "us-east-1",
+      endpoint: env.storage.s3Endpoint,
+      credentials: {
+        accessKeyId: env.storage.s3AccessKeyId,
+        secretAccessKey: env.storage.s3SecretAccessKey,
+      },
+      forcePathStyle: true,
+    });
+  }
+  return cachedS3Client;
+}
 
 function parseLogoPath(logoUrl, shopId) {
   const match = /^\/uploads\/shops\/([0-9a-f-]{36})\/(logo(?:-[0-9a-f-]{36})?\.(?:png|jpe?g))$/i.exec(logoUrl || "");
@@ -33,6 +58,48 @@ function supabaseHeaders(extra = {}) {
     apikey: env.storage.supabaseServiceRoleKey,
     ...extra,
   };
+}
+
+async function uploadToS3({ objectKey, buffer, contentType }) {
+  const client = getS3Client();
+  await client.send(
+    new PutObjectCommand({
+      Bucket: env.storage.s3Bucket,
+      Key: objectKey,
+      Body: buffer,
+      ContentType: contentType,
+      CacheControl: "private, max-age=0",
+    }),
+  );
+}
+
+async function downloadFromS3({ objectKey }) {
+  const client = getS3Client();
+  try {
+    const response = await client.send(
+      new GetObjectCommand({
+        Bucket: env.storage.s3Bucket,
+        Key: objectKey,
+      }),
+    );
+    const bytes = await response.Body.transformToByteArray();
+    return Buffer.from(bytes);
+  } catch (error) {
+    if (error?.name === "NoSuchKey" || error?.$metadata?.httpStatusCode === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function deleteFromS3({ objectKey }) {
+  const client = getS3Client();
+  await client.send(
+    new DeleteObjectCommand({
+      Bucket: env.storage.s3Bucket,
+      Key: objectKey,
+    }),
+  ).catch(() => {});
 }
 
 async function uploadToSupabase({ objectKey, buffer, contentType }) {
@@ -91,6 +158,15 @@ async function saveLogo({ shopId, mimetype, buffer, previousLogoUrl }) {
   const logoUrl = `/uploads/shops/${shopId}/${filename}`;
   const objectKey = `shops/${shopId}/${filename}`;
 
+  if (env.storage.provider === "s3") {
+    await uploadToS3({ objectKey, buffer, contentType });
+    const prev = parseLogoPath(previousLogoUrl, shopId);
+    if (prev && prev.objectKey !== objectKey) {
+      await deleteFromS3({ objectKey: prev.objectKey });
+    }
+    return { logoUrl, objectKey };
+  }
+
   if (env.storage.provider === "supabase") {
     await uploadToSupabase({ objectKey, buffer, contentType });
     const prev = parseLogoPath(previousLogoUrl, shopId);
@@ -114,6 +190,11 @@ async function readLogo({ logoUrl, shopId }) {
   const parsed = parseLogoPath(logoUrl, shopId);
   if (!parsed) return null;
 
+  if (env.storage.provider === "s3") {
+    const buffer = await downloadFromS3({ objectKey: parsed.objectKey });
+    if (buffer) return { buffer, contentType: parsed.contentType };
+  }
+
   if (env.storage.provider === "supabase") {
     const buffer = await downloadFromSupabase({ objectKey: parsed.objectKey });
     if (buffer) return { buffer, contentType: parsed.contentType };
@@ -128,6 +209,8 @@ async function readLogo({ logoUrl, shopId }) {
 module.exports = {
   LOCAL_UPLOAD_ROOT,
   parseLogoPath,
+  uploadToS3,
+  downloadFromS3,
   uploadToSupabase,
   saveLogo,
   readLogo,

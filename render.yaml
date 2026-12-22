@@ -21,10 +21,14 @@ services:
       - key: FRONTEND_ORIGIN
         sync: false
       - key: STORAGE_PROVIDER
-        value: supabase
-      - key: SUPABASE_URL
+        value: s3
+      - key: S3_BUCKET
+        value: uploads
+      - key: AWS_ENDPOINT_URL_S3
         sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
+      - key: AWS_REGION
         sync: false
-      - key: SUPABASE_STORAGE_BUCKET
-        value: shop-assets
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
