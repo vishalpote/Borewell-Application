@@ -133,7 +133,7 @@ export function ServerUrlModal({ visible, onClose, onSaved }) {
 
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
             <Text style={[styles.helpText, { color: colors.muted }]}>
-              On a physical phone, localhost refers to the phone itself. Use your server&apos;s HTTPS domain, LAN IP (e.g. http://192.168.0.252:4000/api), or 10.0.2.2 for Android Emulator.
+              Use the live Render HTTPS URL for mobile data anywhere, or switch to a local LAN IP / 10.0.2.2 when developing locally.
             </Text>
 
             <TextField
@@ -143,7 +143,7 @@ export function ServerUrlModal({ visible, onClose, onSaved }) {
                 setUrlInput(text);
                 setStatus(null);
               }}
-              placeholder="http://192.168.0.252:4000/api"
+              placeholder="https://borewell-shop-api.onrender.com/api"
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"

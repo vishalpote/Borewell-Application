@@ -64,9 +64,11 @@ describe('WellFlow formatters and validation', () => {
   });
 
   test('normalizes and validates API base URLs', () => {
-    expect(DEFAULT_API_BASE_URL).toBe('http://192.168.0.252:4000/api');
-    expect(normalizeApiUrl('http://192.168.0.252:4000')).toBe(
-      'http://192.168.0.252:4000/api',
+    expect(DEFAULT_API_BASE_URL).toBe(
+      'https://borewell-shop-api.onrender.com/api',
+    );
+    expect(normalizeApiUrl('https://borewell-shop-api.onrender.com')).toBe(
+      'https://borewell-shop-api.onrender.com/api',
     );
     expect(normalizeApiUrl('http://10.0.2.2:4000')).toBe(
       'http://10.0.2.2:4000/api',
